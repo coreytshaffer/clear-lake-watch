@@ -63,7 +63,20 @@ export const setStoredBoolean = (key, value) => {
 export const getStoredJson = (key, fallback = null) => {
   try {
     const value = localStorage.getItem(key);
-    return value ? JSON.parse(value) : fallback;
+    if (!value) {
+      return fallback;
+    }
+
+    const parsed = JSON.parse(value);
+    if (fallback === null) {
+      return parsed;
+    }
+
+    const matchesType =
+      parsed !== null &&
+      typeof parsed === typeof fallback &&
+      Array.isArray(parsed) === Array.isArray(fallback);
+    return matchesType ? parsed : fallback;
   } catch (error) {
     console.warn(error);
     return fallback;
