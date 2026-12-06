@@ -45,6 +45,25 @@ const pinnedWeather = () =>
   readJson(path.join(FIXTURE_DIR, "clw-weather-context-2026-05-13.json"));
 const unavailableWeather = () => readJson(path.join(ROOT, "data", "weather-context.example.json"));
 
+// The May 5, 2026 live snapshot, pinned by Git blob id in
+// tests/public_mirror_fixtures.py and left unchanged by a reviewed refresh of
+// data/. Cases that assert snapshot dates use it, with the generation time
+// stated explicitly, so a refresh of the served data/live.json cannot look
+// like a dashboard regression.
+const PINNED_LIVE_PATH = path.join(
+  ROOT,
+  "tests",
+  "fixtures",
+  "public-mirror-2026-05-05",
+  "data",
+  "live.json",
+);
+const PINNED_LIVE_GENERATED_AT = "2026-05-05T01:44:50.0415334-07:00";
+const pinnedLiveAt = (generatedAt = PINNED_LIVE_GENERATED_AT) => ({
+  ...readJson(PINNED_LIVE_PATH),
+  generatedAt,
+});
+
 const loadPlaywright = async () => {
   const explicitPath = process.env.PLAYWRIGHT_MODULE;
 
@@ -245,7 +264,7 @@ const weatherAgeCase = (name, asOf, timezoneId, expectStale) => ({
 });
 
 const hydrologyCases = () => {
-  const live = readJson(path.join(ROOT, "data", "live.json"));
+  const live = pinnedLiveAt();
   const withPointDates = (pointDates) => ({
     ...live,
     hydrologySeries: live.hydrologySeries.map((series, index) => ({
@@ -255,7 +274,7 @@ const hydrologyCases = () => {
   });
 
   return [
-    ["Shipped hydrology dates", {}, "April 5, 2026 to May 3, 2026"],
+    ["Pinned May 5 hydrology dates", { live }, "April 5, 2026 to May 3, 2026"],
     ["Changed and unordered hydrology dates", {
       live: withPointDates([["2026-06-06", "2026-06-02"], ["2026-06-09", "2026-06-05"]]),
     }, "June 2, 2026 to June 9, 2026"],
@@ -393,7 +412,10 @@ const catalogCases = () => {
 const STALE_NOTICE_TAG = "snapshot-stale";
 const UNAVAILABLE_LIVE_SUMMARY =
   "Snapshot generation time unavailable. Dates shown below are observation dates from the source systems.";
-const SHIPPED_STRIP_GENERATED = "May 5, 2026 at 1:44 AM PDT";
+// The pinned manifest (strip) and pinned live snapshot (hero, live summary)
+// were both generated at 1:44 AM PDT on May 5, 2026.
+const PINNED_MANIFEST_GENERATED_DISPLAY = "May 5, 2026 at 1:44 AM PDT";
+const PINNED_LIVE_GENERATED_DISPLAY = "May 5, 2026 at 1:44 AM PDT";
 
 // Runs before app.js in the case's own ephemeral context: enables local
 // notices and records each constructed notice instead of showing it.
@@ -438,8 +460,8 @@ const readSnapshotState = (page) =>
   }, STALE_NOTICE_TAG);
 
 const snapshotGenerationCases = () => {
-  const live = readJson(path.join(ROOT, "data", "live.json"));
-  const liveAt = (generatedAt) => ({ ...live, generatedAt });
+  const live = pinnedLiveAt();
+  const liveAt = pinnedLiveAt;
   const manifestAt = (generatedAt) => ({ ...pinnedManifest(), generatedAt });
   const expectCardsRendered = (check, state) => {
     check.ok(
@@ -501,7 +523,7 @@ const snapshotGenerationCases = () => {
       check.ok(state.staleNotices === 0, `"${STALE_NOTICE_TAG}" notices: saw ${state.staleNotices}`);
       expectCardsRendered(check, state);
       // The strip reads the manifest, which is still usable.
-      assertStripValue(check, stripCards, "Reviewed snapshot generated", SHIPPED_STRIP_GENERATED);
+      assertStripValue(check, stripCards, "Reviewed snapshot generated", PINNED_MANIFEST_GENERATED_DISPLAY);
     },
   }));
 
@@ -512,7 +534,7 @@ const snapshotGenerationCases = () => {
       name: "Future manifest generation time with usable live data",
       asOf: T,
       timezoneId: "America/Los_Angeles",
-      substitutions: { manifest: manifestAt("2026-11-17T04:00:00.001-08:00") },
+      substitutions: { live: pinnedLiveAt(), manifest: manifestAt("2026-11-17T04:00:00.001-08:00") },
       async verify({ freshnessBadge, hero, stripCards }, check, page) {
         const state = await readSnapshotState(page);
         check.ok(hero?.label === "Snapshot generated", `hero label was "${hero?.label}"`);
@@ -520,7 +542,7 @@ const snapshotGenerationCases = () => {
         check.ok(freshnessBadge?.text === "Snapshot is 196 days old", `badge was "${freshnessBadge?.text}"`);
         check.ok(
           state.liveSummary ===
-            `Last refreshed ${SHIPPED_STRIP_GENERATED}. Dates shown below are observation dates from the source systems.`,
+            `Last refreshed ${PINNED_LIVE_GENERATED_DISPLAY}. Dates shown below are observation dates from the source systems.`,
           `live summary was "${state.liveSummary}"`,
         );
         expectCardsRendered(check, state);
@@ -646,7 +668,7 @@ const buildCases = () => [
     name: "F08 reviewed history at T",
     asOf: T,
     timezoneId: "Asia/Tokyo",
-    substitutions: { weather: pinnedWeather(), manifest: pinnedManifest() },
+    substitutions: { weather: pinnedWeather(), manifest: pinnedManifest(), live: pinnedLiveAt() },
     async verify({ sourceCards, stripCards, freshnessBadge, hero }, check) {
       check.ok(hero?.label === "Snapshot generated", `hero label was "${hero?.label}"`);
       check.ok(hero?.value === "May 5, 2026", `hero date was "${hero?.value}"`);

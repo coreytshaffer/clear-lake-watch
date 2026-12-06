@@ -217,10 +217,13 @@ America/Los_Angeles calendar days from the generation instant to the page-load
 clock, and the badge marks the snapshot stale only when that age is greater
 than 7. Generation times are shown in fixed Pacific time with a zone
 abbreviation. A missing, malformed, offset-free, or future generation time
-(even one millisecond ahead on the same Pacific date) has no age: the hero and
-strip show "Unavailable," the badge shows "Snapshot freshness unknown," the
-live summary says the generation time is unavailable, and no stale notice is
-sent. The snapshot cards still render.
+(even one millisecond ahead on the same Pacific date) has no age. If the
+`live.json` generation time is unusable, the hero shows "Unavailable," the
+badge shows "Snapshot freshness unknown," the live summary says the generation
+time is unavailable, and no stale notice is sent. The snapshot cards still
+render. If the manifest generation time is unusable, the strip shows
+"Unavailable" for "Reviewed snapshot generated." The live snapshot displays
+still use live.json.
 
 The evaluation logic lives in `scripts/freshness-status.js` and runs in CI with
 `node --test scripts/freshness-status.test.mjs`.
