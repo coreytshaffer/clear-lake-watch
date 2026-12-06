@@ -43,6 +43,28 @@ jobs:
       - name: Run dashboard storage smoke check
         run: node scripts/dashboard-utils.smoke.mjs
 
+  browser-render-check:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      # Playwright is not a project dependency. Install a pinned copy outside
+      # the checkout, as docs/weather-context-contract.md describes.
+      - name: Install pinned Playwright outside the checkout
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Run production-page browser check
+        run: PLAYWRIGHT_MODULE="$RUNNER_TEMP/pw/node_modules/playwright/index.js" node scripts/freshness-render.check.mjs
+
   validate-public-mirror-windows:
     runs-on: windows-latest
 
@@ -85,6 +107,10 @@ jobs:
       - name: Run PowerShell public mirror validator
         shell: pwsh
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\validate-public-mirror.ps1
+
+      - name: Run USGS daily-values offline fixtures with Windows PowerShell
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\test-usgs-daily.ps1
 
       - name: Run shared snapshot evaluator tests
         shell: pwsh

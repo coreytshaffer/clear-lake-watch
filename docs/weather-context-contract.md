@@ -223,7 +223,9 @@ dependency; install it outside the checkout and point the check at it:
 PLAYWRIGHT_MODULE=/absolute/path/to/node_modules/playwright/index.js node scripts/freshness-render.check.mjs
 ```
 
-This check runs locally and is not part of CI.
+CI also runs this check in the `browser-render-check` job of
+`.github/workflows/validate-public-mirror.yml`, on every pull request and every
+push to `main`. That job installs Playwright 1.63.0 outside the checkout.
 
 ## Unavailable Placeholder Format
 
