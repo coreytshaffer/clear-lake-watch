@@ -6,7 +6,7 @@ Clear Lake Watch remains a late prototype / early MVP. It is not official public
 
 ## Current Checkpoint
 
-Last reconciled against `main` at `bef53a2`.
+Last reconciled against `main` at `26d8230`.
 
 The first public-backlog pass is complete. The project now has a public mirror, source freshness cues, map-review transparency, public-safe weather context, private field/microscopy review boundaries, reviewer demo notes, a portfolio evidence index, a Career Services evidence summary, a Career Services handoff packet, a dashboard anatomy review guide, an accessibility review note, a browser accessibility interaction pass, refreshed reviewer screenshots for the current homepage, a mobile reviewer path review, an above-the-fold internship reviewer path, print-friendly public review output, an official method source spine for future protocols, a Secchi depth / clarity mentor-review protocol draft, and a Secchi mentor-review handoff packet.
 
@@ -104,6 +104,16 @@ Freshness and publication-safety alignment follow-ups are recorded below.
 | Hydrology data tables | Expose the 29 Lake level and 29 Cole Creek discharge observations in keyboard-accessible date-and-value tables. | [PR #48](https://github.com/coreytshaffer/clear-lake-watch/pull/48) · [Post-merge CI #39](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/44654174361) |
 
 The [accessibility remediation record](accessibility-remediation-2026-11-16.md#merged-follow-ups-and-verification) links the sampled Chrome, Firefox, axe, and NVDA checks.
+
+## Completed Test-Coverage, Source-Adapter, and Security Follow-Ups
+
+| Follow-up | Result | Evidence |
+| --- | --- | --- |
+| Accessibility theme tests in CI | CI runs the theme regressions for review badge and primary button contrast, the theme toggle's label and saved preference, and the browser theme color. | [PR #50](https://github.com/coreytshaffer/clear-lake-watch/pull/50) · [Post-merge CI #43](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/44973805616) |
+| Dashboard storage tests | Ten Node regressions cover the dashboard storage helpers' fallbacks, failed-write warnings, and skipped writes. | [PR #51](https://github.com/coreytshaffer/clear-lake-watch/pull/51) · [Post-merge CI #45](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/44977818286) |
+| Private-store publication boundary | Both validators reject private directories and ignored local stores. Deployment guidance requires a clean checkout or a reviewed clean artifact. | [PR #53](https://github.com/coreytshaffer/clear-lake-watch/pull/53) · [Post-merge CI #48](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/45005767983) |
+| USGS Daily Values adapter (CHE-93) | The review-only refresh reads pinned USGS Daily Values series, keeps null observations as gaps, and rejects incomplete pages. The 16 tracked historical data files are unchanged. | [PR #52](https://github.com/coreytshaffer/clear-lake-watch/pull/52) · [Post-merge CI #49](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/45005802971) |
+| Browser test storage | The public browser test page reads storage through mocks and no longer clears or writes the origin's local storage. | [PR #54](https://github.com/coreytshaffer/clear-lake-watch/pull/54) · [Post-merge CI #51](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/47618035687) |
 
 ## Open Maintenance / Trust Issues
 

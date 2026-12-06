@@ -288,6 +288,51 @@ export const evaluateObservation = (observation, asOfMs) => {
   };
 };
 
+/**
+ * Age of a snapshot's generation instant at `asOfMs`, in whole calendar days
+ * of `timeZone` (Pacific by default).
+ *
+ * The instant must carry an offset. A future instant has no age, even one
+ * millisecond ahead on the same calendar date. Problems are reported in the
+ * evaluator's order (clock, missing, invalid, future), and an unusable zone
+ * is `invalid_clock`. An unknown result never carries an age.
+ *
+ * @param {unknown} generatedAt
+ * @param {unknown} asOfMs
+ * @param {unknown} [timeZone]
+ * @returns {{ageDays: number | null, reason: string | null}}
+ */
+export const snapshotGenerationAge = (generatedAt, asOfMs, timeZone = SOURCE_TIME_ZONE) => {
+  const unknown = (reason) => ({ ageDays: null, reason });
+
+  if (!isClock(asOfMs)) {
+    return unknown("invalid_clock");
+  }
+
+  if (isBlank(generatedAt)) {
+    return unknown("missing_observation");
+  }
+
+  const generatedMs = parseInstant(generatedAt);
+
+  if (generatedMs === null) {
+    return unknown("invalid_observation");
+  }
+
+  if (generatedMs > asOfMs) {
+    return unknown("future_observation");
+  }
+
+  const evaluationDay = zoneDayOrdinal(asOfMs, timeZone);
+  const generationDay = zoneDayOrdinal(generatedMs, timeZone);
+
+  if (evaluationDay === null || generationDay === null) {
+    return unknown("invalid_clock");
+  }
+
+  return { ageDays: evaluationDay - generationDay, reason: null };
+};
+
 // UI projections of the existing Clear Lake Watch exports. They use the
 // shared contract's currency values and never permit "current" labels.
 

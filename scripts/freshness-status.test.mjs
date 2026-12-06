@@ -9,6 +9,7 @@ import {
   parseInstant,
   projectManifestSource,
   projectWeatherContext,
+  snapshotGenerationAge,
 } from "./freshness-status.js";
 
 const loadFixture = (name) =>
@@ -681,5 +682,142 @@ test("four source clocks replay as reviewed history", () => {
 
     assert.deepEqual(replay(pinned), replay(pinned), "identical replays are equal");
     assert.deepEqual(replay(conflicting), replay(pinned), "stored resourceAgeDays is ignored");
+  });
+});
+
+// Snapshot generation age: Pacific calendar days between the generation
+// instant and the page-load clock. Generation times are pinned to noon
+// Pacific so that the old elapsed-24-hour count (7 -> 7) and the Pacific
+// calendar count (7 -> 8) differ across the existing midnight boundaries.
+const snapshotAgeProbe = `
+  import { snapshotGenerationAge } from ${JSON.stringify(moduleUrl)};
+
+  Date.now = () => {
+    throw new Error("freshness-status.js must not read the ambient clock");
+  };
+
+  const cases = [
+    ["2026-07-08T12:00:00-07:00", "2026-07-16T06:59:59Z"],
+    ["2026-07-08T12:00:00-07:00", "2026-07-16T07:00:00Z"],
+    ["2026-11-09T12:00:00-08:00", "2026-11-17T07:59:59Z"],
+    ["2026-11-09T12:00:00-08:00", "2026-11-17T08:00:00Z"],
+    ["2026-03-07T12:00:00-08:00", "2026-03-09T06:59:59Z"],
+    ["2026-03-07T12:00:00-08:00", "2026-03-09T07:00:00Z"],
+    ["2026-03-08T01:30:00-08:00", "2026-03-08T10:30:00Z"],
+    ["2026-11-01T01:30:00-07:00", "2026-11-01T09:30:00Z"],
+    ["2026-11-01T01:30:00-07:00", "2026-11-02T07:59:59Z"],
+    ["2026-11-01T01:30:00-07:00", "2026-11-02T08:00:00Z"],
+    ["2026-05-05T01:44:50.0415334-07:00", "2026-12-05T20:00:00Z"],
+  ];
+
+  process.stdout.write(JSON.stringify({
+    timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone,
+    rows: cases.map(([generatedAt, asOf]) => ({
+      generatedAt,
+      asOf,
+      result: snapshotGenerationAge(generatedAt, Date.parse(asOf)),
+    })),
+  }));
+`;
+
+test("snapshot generation age counts Pacific calendar days", async (t) => {
+  const expected = [
+    // PDT midnight: 06:59:59Z -> 07:00:00Z.
+    ["2026-07-08T12:00:00-07:00", "2026-07-16T06:59:59Z", 7],
+    ["2026-07-08T12:00:00-07:00", "2026-07-16T07:00:00Z", 8],
+    // PST midnight: 07:59:59Z -> 08:00:00Z.
+    ["2026-11-09T12:00:00-08:00", "2026-11-17T07:59:59Z", 7],
+    ["2026-11-09T12:00:00-08:00", "2026-11-17T08:00:00Z", 8],
+    // Across the March 8 spring-forward day, midnight after it is PDT.
+    ["2026-03-07T12:00:00-08:00", "2026-03-09T06:59:59Z", 1],
+    ["2026-03-07T12:00:00-08:00", "2026-03-09T07:00:00Z", 2],
+    // On the 23-hour spring-forward day itself.
+    ["2026-03-08T01:30:00-08:00", "2026-03-08T10:30:00Z", 0],
+    // On the 25-hour fall-back day: the repeated 1:30 AM is still day 0.
+    ["2026-11-01T01:30:00-07:00", "2026-11-01T09:30:00Z", 0],
+    ["2026-11-01T01:30:00-07:00", "2026-11-02T07:59:59Z", 0],
+    ["2026-11-01T01:30:00-07:00", "2026-11-02T08:00:00Z", 1],
+    // The shipped export's seven-digit fraction parses.
+    ["2026-05-05T01:44:50.0415334-07:00", "2026-12-05T20:00:00Z", 214],
+  ];
+
+  for (const hostZone of ["UTC", PACIFIC, "Asia/Tokyo"]) {
+    await t.test(`host TZ=${hostZone}`, () => {
+      const output = execFileSync(
+        process.execPath,
+        ["--input-type=module", "--eval", snapshotAgeProbe],
+        { encoding: "utf8", env: { ...process.env, TZ: hostZone }, timeout: 10_000 },
+      );
+      const actual = JSON.parse(output);
+
+      assert.equal(actual.timeZone, hostZone, "The probe must run in the requested host zone");
+      assert.equal(actual.rows.length, expected.length);
+
+      expected.forEach(([generatedAt, asOf, ageDays], index) => {
+        const row = actual.rows[index];
+        assert.equal(row.generatedAt, generatedAt);
+        assert.equal(row.asOf, asOf);
+        assert.deepEqual(row.result, { ageDays, reason: null }, `${generatedAt} at ${asOf}`);
+      });
+    });
+  }
+});
+
+test("snapshot generation age is unknown for unusable times", () => {
+  const asOfIso = "2026-07-16T19:00:00Z";
+  const asOfMs = at(asOfIso);
+  const unknown = (reason) => ({ ageDays: null, reason });
+
+  withForbiddenNow(() => {
+    // Exactly at the clock is day 0; one millisecond later, on the same
+    // Pacific date, is a future instant with no age claim.
+    assert.deepEqual(snapshotGenerationAge("2026-07-16T12:00:00-07:00", asOfMs), {
+      ageDays: 0,
+      reason: null,
+    });
+    assert.deepEqual(
+      snapshotGenerationAge("2026-07-16T12:00:00.001-07:00", asOfMs),
+      unknown("future_observation"),
+    );
+    assert.deepEqual(
+      snapshotGenerationAge("2026-07-17T00:00:00Z", asOfMs),
+      unknown("future_observation"),
+    );
+
+    for (const blank of [undefined, null, "", "   "]) {
+      assert.deepEqual(
+        snapshotGenerationAge(blank, asOfMs),
+        unknown("missing_observation"),
+        `blank ${JSON.stringify(blank)}`,
+      );
+    }
+
+    for (const invalid of [
+      "not-a-date",
+      "2026-07-08T12:00:00",
+      "2026-07-08",
+      "2026-02-30T12:00:00Z",
+      at("2026-07-08T19:00:00Z"),
+      {},
+    ]) {
+      assert.deepEqual(
+        snapshotGenerationAge(invalid, asOfMs),
+        unknown("invalid_observation"),
+        `invalid ${JSON.stringify(invalid)}`,
+      );
+    }
+
+    for (const clock of [Number.NaN, Number.POSITIVE_INFINITY, asOfIso, undefined, 9e15]) {
+      assert.deepEqual(
+        snapshotGenerationAge("2026-07-08T12:00:00-07:00", clock),
+        unknown("invalid_clock"),
+        `clock ${String(clock)}`,
+      );
+    }
+
+    assert.deepEqual(
+      snapshotGenerationAge("2026-07-08T12:00:00-07:00", asOfMs, "Not/AZone"),
+      unknown("invalid_clock"),
+    );
   });
 });
