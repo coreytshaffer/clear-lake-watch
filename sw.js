@@ -28,7 +28,9 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => ![STATIC_CACHE, DATA_CACHE].includes(key))
+          .filter((key) =>
+            key.startsWith("clear-lake-watch-") && ![STATIC_CACHE, DATA_CACHE].includes(key)
+          )
           .map((key) => caches.delete(key)),
       ),
     ),
