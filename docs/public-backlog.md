@@ -6,7 +6,7 @@ Clear Lake Watch remains a late prototype / early MVP. It is not official public
 
 ## Current Checkpoint
 
-Last reconciled against `main` at `26d8230`.
+Last reconciled against `main` at `3d61afc`.
 
 The first public-backlog pass is complete. The project now has a public mirror, source freshness cues, map-review transparency, public-safe weather context, private field/microscopy review boundaries, reviewer demo notes, a portfolio evidence index, a Career Services evidence summary, a Career Services handoff packet, a dashboard anatomy review guide, an accessibility review note, a browser accessibility interaction pass, refreshed reviewer screenshots for the current homepage, a mobile reviewer path review, an above-the-fold internship reviewer path, print-friendly public review output, an official method source spine for future protocols, a Secchi depth / clarity mentor-review protocol draft, and a Secchi mentor-review handoff packet.
 
@@ -114,6 +114,15 @@ The [accessibility remediation record](accessibility-remediation-2026-11-16.md#m
 | Private-store publication boundary | Both validators reject private directories and ignored local stores. Deployment guidance requires a clean checkout or a reviewed clean artifact. | [PR #53](https://github.com/coreytshaffer/clear-lake-watch/pull/53) · [Post-merge CI #48](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/45005767983) |
 | USGS Daily Values adapter (CHE-93) | The review-only refresh reads pinned USGS Daily Values series, keeps null observations as gaps, and rejects incomplete pages. The 16 tracked historical data files are unchanged. | [PR #52](https://github.com/coreytshaffer/clear-lake-watch/pull/52) · [Post-merge CI #49](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/45005802971) |
 | Browser test storage | The public browser test page reads storage through mocks and no longer clears or writes the origin's local storage. | [PR #54](https://github.com/coreytshaffer/clear-lake-watch/pull/54) · [Post-merge CI #51](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/47618035687) |
+
+## Completed Follow-Ups Through PR #58
+
+| Follow-up | Result | Evidence |
+| --- | --- | --- |
+| Snapshot age and CI coverage | The dashboard shows snapshot age at page load in Pacific calendar days. CI runs the browser checks with pinned May 5 fixtures for date-sensitive cases and runs the offline USGS fixtures in Windows PowerShell 5.1. | [PR #55](https://github.com/coreytshaffer/clear-lake-watch/pull/55) · [Post-merge CI #55](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/47624548670) |
+| Service worker cache cleanup | Activation removes obsolete `clear-lake-watch-` caches. A browser regression verifies that the unrelated `other-project-v1` cache survives. | [PR #56](https://github.com/coreytshaffer/clear-lake-watch/pull/56) · [Post-merge CI #57](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/47627295076) |
+| Field sensor review and export planning | The readiness packet and proposed contract describe private sensor intake and the criteria for a reviewed public export. Both synthetic examples withhold location and publication permission. | [PR #57](https://github.com/coreytshaffer/clear-lake-watch/pull/57) · [Post-merge CI #59](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/47631855557) |
+| Dashboard notification history | When storage contains `{}` and notification history expects `[]`, `getStoredJson` returns the supplied array fallback. Regression tests also confirm that a populated stored array keeps its entries. | [PR #58](https://github.com/coreytshaffer/clear-lake-watch/pull/58) · [Post-merge CI #61](https://github.com/coreytshaffer/clear-lake-watch/actions/runs/47633902040) |
 
 ## Open Maintenance / Trust Issues
 
