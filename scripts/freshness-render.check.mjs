@@ -962,6 +962,49 @@ const runAssetCacheCheck = async (browser, origin) => {
   }
 };
 
+const runCacheCleanupCheck = async (browser, origin) => {
+  const context = await browser.newContext({ serviceWorkers: "allow" });
+  const check = makeChecker();
+  const blocked = [];
+  const pageErrors = [];
+
+  try {
+    await guardNetwork(context, origin, blocked);
+    const page = await context.newPage();
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+
+    // Seed this origin before any page script can register the worker.
+    const setupUrl = `${origin}/cache-setup.html`;
+    await page.route(setupUrl, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<!doctype html>" }),
+    );
+    await page.goto(setupUrl);
+    const sibling = "other-project-v1";
+    const obsolete = "clear-lake-watch-obsolete-test";
+    const currentData = "clear-lake-watch-data-v3";
+    await page.evaluate(async (names) => {
+      await Promise.all(names.map((name) => caches.open(name)));
+      await navigator.serviceWorker.register("./sw.js");
+    }, [sibling, obsolete, currentData]);
+
+    // The activated state follows completion of the activate event's waitUntil.
+    await page.waitForFunction(
+      () => navigator.serviceWorker.controller?.state === "activated",
+      null,
+      { timeout: 15_000 },
+    );
+    const cacheNames = await page.evaluate(() => caches.keys());
+    check.ok(cacheNames.includes(sibling), `activation removed sibling cache ${sibling}`);
+    check.ok(!cacheNames.includes(obsolete), `activation kept obsolete cache ${obsolete}`);
+    check.ok(cacheNames.includes(currentData), `activation removed current cache ${currentData}`);
+    return { evidence: { cacheNames }, failures: check.failures, pageErrors, blocked };
+  } catch (error) {
+    return { evidence: null, failures: [...check.failures, error.message], pageErrors, blocked };
+  } finally {
+    await context.close();
+  }
+};
+
 const summarize = (evidence) => {
   if (!evidence) {
     return [];
@@ -1017,6 +1060,10 @@ const main = async () => {
     const cacheResult = await runAssetCacheCheck(browser, origin);
     const ok = report("Service worker static cache", `(${STATIC_CACHE})`, cacheResult);
     ok ? passed++ : failed++;
+
+    const cleanupResult = await runCacheCleanupCheck(browser, origin);
+    const cleanupOk = report("Service worker cache cleanup", "(activation)", cleanupResult);
+    cleanupOk ? passed++ : failed++;
 
     // The pre-render hero placeholder is static HTML, visible until app.js runs.
     const servedHtml = await (await fetch(`${origin}/index.html`)).text();
