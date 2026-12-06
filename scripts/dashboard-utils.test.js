@@ -98,6 +98,27 @@ describe('getStoredJson', () => {
         assert.strictEqual(getStoredJson('settings', fallback), fallback);
     });
 
+    test('returns the array fallback when stored notification history is an object', () => {
+        const fallback = [];
+        global.localStorage = { getItem: () => '{}' };
+
+        assert.strictEqual(getStoredJson('history', fallback), fallback);
+    });
+
+    test('keeps stored notification history when it is an array', () => {
+        global.localStorage = { getItem: () => '[{"title":"Saved notice"}]' };
+
+        assert.deepStrictEqual(getStoredJson('history', []), [{ title: 'Saved notice' }]);
+    });
+
+    test('returns the supplied fallback for other mismatched JSON types', () => {
+        for (const [stored, fallback] of [['[]', {}], ['null', {}], ['"0"', 0]]) {
+            global.localStorage = { getItem: () => stored };
+
+            assert.strictEqual(getStoredJson('settings', fallback), fallback, stored);
+        }
+    });
+
     test('returns the fallback and warns when stored JSON is malformed', (t) => {
         const fallback = { enabled: false };
         const warn = t.mock.method(console, 'warn', () => {});
