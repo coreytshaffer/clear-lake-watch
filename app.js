@@ -1,7 +1,5 @@
 import {
-  daysSince,
   formatDate,
-  formatDateTime,
   getStoredBoolean,
   getStoredJson,
   setStoredBoolean,
@@ -12,6 +10,7 @@ import {
   parseInstant,
   projectManifestSource,
   projectWeatherContext,
+  snapshotGenerationAge,
 } from "./scripts/freshness-status.js";
 
 const summaryElement = document.querySelector("#summary");
@@ -350,7 +349,7 @@ const notify = ({ title, body, tag }) => {
   }
 };
 
-const evaluateSnapshotNotifications = (liveData, manifestData) => {
+const evaluateSnapshotNotifications = (liveData, manifestData, generation = null) => {
   if (!notificationsEnabled() || !liveData) {
     return;
   }
@@ -358,7 +357,7 @@ const evaluateSnapshotNotifications = (liveData, manifestData) => {
   const rules = getNotificationRules();
   const generatedAt = liveData.generatedAt ?? "unknown";
   const events = getStoredJson(notificationEventStateKey, {});
-  const ageDays = daysSince(liveData.generatedAt);
+  const ageDays = generation?.ageDays ?? null;
   const staleEventId = `stale-${generatedAt}`;
 
   if (rules.stale && ageDays !== null && ageDays > staleAfterDays && !events[staleEventId]) {
@@ -518,28 +517,36 @@ const setupNotificationControls = () => {
   notificationTestCautionElement?.addEventListener("click", () => runTestAlert("caution"));
 };
 
-const setSnapshotHeader = (liveData) => {
+// A loaded snapshot whose generation time is unusable keeps its label and
+// shows "Unavailable"; "Public snapshot unavailable" means live.json itself
+// did not load.
+const setSnapshotHeader = (liveData, generation = null) => {
   if (!generatedLabelElement || !generatedOnElement) {
     return;
   }
 
-  const generatedAt = liveData?.generatedAt;
-
-  if (generatedAt && daysSince(generatedAt) !== null) {
+  if (liveData) {
+    const generatedMs = generation?.generatedMs ?? null;
     generatedLabelElement.textContent = "Snapshot generated";
-    generatedOnElement.textContent = formatDate(generatedAt);
-    generatedOnElement.classList.remove("snapshot-unavailable");
+    generatedOnElement.textContent =
+      generatedMs === null ? "Unavailable" : pacificDateFormatter.format(generatedMs);
+    generatedOnElement.classList.toggle("snapshot-unavailable", generatedMs === null);
     return;
   }
 
   generatedLabelElement.textContent = "Snapshot Status";
-    generatedOnElement.textContent = "Public snapshot unavailable";
+  generatedOnElement.textContent = "Public snapshot unavailable";
   generatedOnElement.classList.add("snapshot-unavailable");
 };
 
-const renderScreenReaderSummaries = (liveData, manifestData, siteReviewData) => {
+const renderScreenReaderSummaries = (
+  liveData,
+  manifestData,
+  siteReviewData,
+  generation = null,
+) => {
   if (liveSrSummaryElement) {
-    const ageDays = daysSince(liveData?.generatedAt);
+    const ageDays = generation?.ageDays ?? null;
     const cards = liveData?.liveCards?.length ?? 0;
     liveSrSummaryElement.textContent = liveData
       ? `Public snapshot loaded with ${cards} summary cards. Snapshot age is ${
@@ -1385,8 +1392,8 @@ const renderSiteReviewSummary = (siteReviewData) => {
   });
 };
 
-// Weather instants are shown in the source's fixed Pacific time with a zone
-// abbreviation, whatever the viewer's browser zone.
+// Weather and snapshot-generation instants are shown in the source's fixed
+// Pacific time with a zone abbreviation, whatever the viewer's browser zone.
 const pacificDateTimeFormatter = new Intl.DateTimeFormat("en-US", {
   timeZone: SOURCE_TIME_ZONE,
   year: "numeric",
@@ -1396,6 +1403,22 @@ const pacificDateTimeFormatter = new Intl.DateTimeFormat("en-US", {
   minute: "2-digit",
   timeZoneName: "short",
 });
+
+// The Pacific calendar date of a snapshot-generation instant (hero).
+const pacificDateFormatter = new Intl.DateTimeFormat("en-US", {
+  timeZone: SOURCE_TIME_ZONE,
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+});
+
+// One snapshot file's generation time at the page-load clock. `ageDays` and
+// `generatedMs` are both null when the time is missing, malformed,
+// offset-free, or after the clock.
+const describeSnapshotGeneration = (generatedAt, asOfMs) => {
+  const { ageDays } = snapshotGenerationAge(generatedAt, asOfMs);
+  return { ageDays, generatedMs: ageDays === null ? null : parseInstant(generatedAt) };
+};
 
 const createLabeledTime = (label, isoInstant, unavailableText = "unavailable") => {
   const line = document.createElement("p");
@@ -1795,12 +1818,14 @@ const renderSnapshotStatusStrip = (manifestData, asOfMs) => {
   const latestUsgsDate = usgsDates.at(-1);
   const fhabsReportDate = projectedObservation(fhabsReports);
   const fhabsResultDate = projectedObservation(fhabsResults);
-  const generatedMs = parseInstant(manifestData.generatedAt);
+  // The strip reads manifest.json's own generation time, checked
+  // independently of live.json.
+  const { generatedMs } = describeSnapshotGeneration(manifestData.generatedAt, asOfMs);
 
   const cards = [
     {
       label: "Reviewed snapshot generated",
-      value: generatedMs === null ? "Unavailable" : formatDateTime(generatedMs),
+      value: generatedMs === null ? "Unavailable" : pacificDateTimeFormatter.format(generatedMs),
       note: "Dashboard files are generated snapshots, not live sensor telemetry.",
       kind: "derived",
     },
@@ -1835,14 +1860,14 @@ const renderSnapshotStatusStrip = (manifestData, asOfMs) => {
   });
 };
 
-const renderFreshnessBadge = (generatedAt, { unavailable = false } = {}) => {
+// `ageDays` is the snapshot's Pacific calendar age at page load, or null.
+const renderFreshnessBadge = (ageDays, { unavailable = false } = {}) => {
   if (!freshnessRowElement) {
     return;
   }
 
   freshnessRowElement.replaceChildren();
 
-  const ageDays = daysSince(generatedAt);
   const badge = document.createElement("span");
   badge.className = "freshness-badge";
 
@@ -2089,7 +2114,12 @@ const renderHydrologyObservationDates = (hydrologySeries) => {
   hydrologyObservationDatesElement.hidden = false;
 };
 
-const renderLiveSnapshot = (liveData, shorelineData = null, siteReviewData = null) => {
+const renderLiveSnapshot = (
+  liveData,
+  shorelineData = null,
+  siteReviewData = null,
+  generation = null,
+) => {
   if (!liveStatsElement && !trendGridElement && !armSummaryElement && !lakeMapElement) {
     return;
   }
@@ -2115,12 +2145,16 @@ const renderLiveSnapshot = (liveData, shorelineData = null, siteReviewData = nul
     return;
   }
 
-  renderFreshnessBadge(liveData.generatedAt);
+  const generatedMs = generation?.generatedMs ?? null;
+  renderFreshnessBadge(generation?.ageDays ?? null);
 
   if (liveSummaryElement) {
-    liveSummaryElement.textContent = `Last refreshed ${formatDateTime(
-      liveData.generatedAt,
-    )}. Dates shown below are observation dates from the source systems.`;
+    liveSummaryElement.textContent =
+      generatedMs === null
+        ? "Snapshot generation time unavailable. Dates shown below are observation dates from the source systems."
+        : `Last refreshed ${pacificDateTimeFormatter.format(
+            generatedMs,
+          )}. Dates shown below are observation dates from the source systems.`;
   }
 
   liveData.liveCards?.forEach((stat) => {
@@ -2455,18 +2489,21 @@ const boot = async () => {
     fetchJson("./data/weather-context.json", { optional: true }),
   ]);
 
-  // One evaluation clock per page load, shared by both freshness renderers.
+  // One evaluation clock per page load, shared by every freshness renderer.
   const asOfMs = Date.now();
+  // live.json's generation time, evaluated once for the hero, badge, live
+  // summary, screen-reader summary, and stale notice.
+  const liveGeneration = describeSnapshotGeneration(liveData?.generatedAt, asOfMs);
 
-  setSnapshotHeader(liveData);
+  setSnapshotHeader(liveData, liveGeneration);
 
   renderSiteRegistrySummary(sitesData);
-  renderLiveSnapshot(liveData, shorelineData, siteReviewData);
+  renderLiveSnapshot(liveData, shorelineData, siteReviewData, liveGeneration);
   renderSourceStatus(manifestData, asOfMs);
   renderSnapshotStatusStrip(manifestData, asOfMs);
-  evaluateSnapshotNotifications(liveData, manifestData);
+  evaluateSnapshotNotifications(liveData, manifestData, liveGeneration);
   updateNotificationPanel();
-  renderScreenReaderSummaries(liveData, manifestData, siteReviewData);
+  renderScreenReaderSummaries(liveData, manifestData, siteReviewData, liveGeneration);
   renderWeatherContext(weatherContextData, asOfMs);
   renderStats(data);
   renderArms(data.arms);

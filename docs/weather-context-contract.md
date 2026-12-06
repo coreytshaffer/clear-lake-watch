@@ -195,7 +195,7 @@ time zone.
 ### Page-Load Evaluation
 
 The dashboard reads one clock value after its data files load and uses it for
-every weather and lake-source freshness statement on the page. Ages are
+every weather, lake-source, and snapshot-age statement on the page. Ages are
 evaluated once and are not refreshed while the page stays open; reloading the
 page evaluates them again. Calendar-day arithmetic uses the America/Los_Angeles
 calendar from the browser's bundled time-zone data.
@@ -208,14 +208,28 @@ status strip uses the same validated dates, so a date the source card rejects
 (after the render date or the snapshot generation date) shows as unavailable in
 both places.
 
+Snapshot generation times use the same clock, and each file's time is checked
+on its own. `data/live.json` `generatedAt` drives the hero date, the
+snapshot-age badge, the live summary, the screen-reader summary, and the local
+stale notice. `data/manifest.json` `generatedAt` drives the strip's "Reviewed
+snapshot generated" value. The snapshot age is the number of
+America/Los_Angeles calendar days from the generation instant to the page-load
+clock, and the badge marks the snapshot stale only when that age is greater
+than 7. Generation times are shown in fixed Pacific time with a zone
+abbreviation. A missing, malformed, offset-free, or future generation time
+(even one millisecond ahead on the same Pacific date) has no age: the hero and
+strip show "Unavailable," the badge shows "Snapshot freshness unknown," the
+live summary says the generation time is unavailable, and no stale notice is
+sent. The snapshot cards still render.
+
 The evaluation logic lives in `scripts/freshness-status.js` and runs in CI with
 `node --test scripts/freshness-status.test.mjs`.
 
 ### Local Browser Check
 
 `scripts/freshness-render.check.mjs` loads the production page in Chromium with
-a frozen page clock, substitutes only the manifest and weather-context fixture
-paths, blocks non-loopback requests, and confirms that the service worker's
+a frozen page clock, substitutes only the data files each case names, blocks
+non-loopback requests, and confirms that the service worker's
 static cache includes the freshness module. Playwright is not a project
 dependency; install it outside the checkout and point the check at it:
 

@@ -1,4 +1,5 @@
-// Local production-page check for observation freshness (CHE-22).
+// Production-page check for observation and snapshot freshness (CHE-22), run
+// locally and in CI.
 //
 // Serves this checkout on an ephemeral loopback port, loads the real
 // index.html/app.js in Chromium with a frozen page clock, substitutes only the
@@ -384,6 +385,173 @@ const catalogCases = () => {
   }));
 };
 
+// ---------------------------------------------------------------------------
+// Snapshot generation age and time. The hero, badge, screen-reader summary,
+// live summary, and stale notice read live.json `generatedAt`; the snapshot
+// strip reads manifest.json `generatedAt`. Each file is checked on its own.
+
+const STALE_NOTICE_TAG = "snapshot-stale";
+const UNAVAILABLE_LIVE_SUMMARY =
+  "Snapshot generation time unavailable. Dates shown below are observation dates from the source systems.";
+const SHIPPED_STRIP_GENERATED = "May 5, 2026 at 1:44 AM PDT";
+
+// Runs before app.js in the case's own ephemeral context: enables local
+// notices and records each constructed notice instead of showing it.
+const recordNotices = () => {
+  window.__recordedNotices = [];
+
+  class RecordingNotification {
+    constructor(title, options = {}) {
+      window.__recordedNotices.push({ title, tag: options.tag ?? null });
+    }
+
+    static get permission() {
+      return "granted";
+    }
+
+    static requestPermission() {
+      return Promise.resolve("granted");
+    }
+  }
+
+  Object.defineProperty(window, "Notification", {
+    configurable: true,
+    writable: true,
+    value: RecordingNotification,
+  });
+  localStorage.setItem("clearLakeNotificationsEnabled", "true");
+  localStorage.setItem("clearLakeNotificationRules", JSON.stringify({ stale: true }));
+};
+
+const readSnapshotState = (page) =>
+  page.evaluate((tag) => {
+    const text = (selector) =>
+      document.querySelector(selector)?.textContent.replace(/\s+/g, " ").trim() ?? null;
+
+    return {
+      liveSummary: text("#live-summary"),
+      srSummary: text("#live-sr-summary"),
+      liveCardCount: document.querySelectorAll("#live-stats .stat-card").length,
+      staleNotices: (window.__recordedNotices ?? []).filter((notice) => notice.tag === tag).length,
+      loadFailure: Boolean(document.querySelector(".error-message")),
+    };
+  }, STALE_NOTICE_TAG);
+
+const snapshotGenerationCases = () => {
+  const live = readJson(path.join(ROOT, "data", "live.json"));
+  const liveAt = (generatedAt) => ({ ...live, generatedAt });
+  const manifestAt = (generatedAt) => ({ ...pinnedManifest(), generatedAt });
+  const expectCardsRendered = (check, state) => {
+    check.ok(
+      state.liveCardCount === live.liveCards.length,
+      `snapshot cards: expected ${live.liveCards.length}, saw ${state.liveCardCount}`,
+    );
+    check.ok(!state.loadFailure, "load-failure message is shown");
+  };
+
+  // Generation pinned to noon Pacific: the old elapsed-24-hour count gives
+  // 7 -> 7 across these midnights, the Pacific calendar gives 7 -> 8.
+  const thresholdCases = [
+    ["PDT", "2026-07-08T12:00:00-07:00", "2026-07-16T06:59:59Z", "2026-07-16T07:00:00Z"],
+    ["PST", "2026-11-09T12:00:00-08:00", "2026-11-17T07:59:59Z", "2026-11-17T08:00:00Z"],
+  ].flatMap(([zoneLabel, generatedAt, beforeMidnight, atMidnight]) =>
+    [
+      [beforeMidnight, 7, "Snapshot refreshed 7 days ago"],
+      [atMidnight, 8, "Snapshot is 8 days old"],
+    ].map(([asOf, ageDays, badgeText]) => ({
+      name: `Snapshot age ${ageDays} days across ${zoneLabel} midnight`,
+      asOf,
+      timezoneId: "America/Los_Angeles",
+      substitutions: { live: liveAt(generatedAt), manifest: manifestAt(generatedAt) },
+      initScript: recordNotices,
+      async verify({ freshnessBadge }, check, page) {
+        const state = await readSnapshotState(page);
+        check.ok(freshnessBadge?.text === badgeText, `badge: expected "${badgeText}", saw "${freshnessBadge?.text}"`);
+        check.includes(state.srSummary ?? "", `Snapshot age is ${ageDays} days.`, "screen-reader summary");
+        check.ok(
+          state.staleNotices === (ageDays > 7 ? 1 : 0),
+          `"${STALE_NOTICE_TAG}" notices: expected ${ageDays > 7 ? 1 : 0}, saw ${state.staleNotices}`,
+        );
+        expectCardsRendered(check, state);
+      },
+    })),
+  );
+
+  // T is 04:00 PST on November 17; the future value is 1 ms later that day.
+  const unusableCases = [
+    ["malformed", "not-a-date"],
+    ["offset-free", "2026-11-17T04:00:00"],
+    ["1 ms in the future on the same Pacific date", "2026-11-17T04:00:00.001-08:00"],
+  ].map(([label, generatedAt]) => ({
+    name: `Unusable live generation time (${label})`,
+    asOf: T,
+    timezoneId: "America/Los_Angeles",
+    substitutions: { live: liveAt(generatedAt), manifest: pinnedManifest() },
+    initScript: recordNotices,
+    async verify({ freshnessBadge, hero, stripCards }, check, page) {
+      const state = await readSnapshotState(page);
+      check.ok(hero?.label === "Snapshot generated", `hero label was "${hero?.label}"`);
+      check.ok(hero?.value === "Unavailable", `hero value was "${hero?.value}"`);
+      check.ok(
+        freshnessBadge?.text === "Snapshot freshness unknown",
+        `badge was "${freshnessBadge?.text}"`,
+      );
+      check.ok(state.liveSummary === UNAVAILABLE_LIVE_SUMMARY, `live summary was "${state.liveSummary}"`);
+      check.includes(state.srSummary ?? "", "Snapshot age is unknown.", "screen-reader summary");
+      check.ok(state.staleNotices === 0, `"${STALE_NOTICE_TAG}" notices: saw ${state.staleNotices}`);
+      expectCardsRendered(check, state);
+      // The strip reads the manifest, which is still usable.
+      assertStripValue(check, stripCards, "Reviewed snapshot generated", SHIPPED_STRIP_GENERATED);
+    },
+  }));
+
+  return [
+    ...thresholdCases,
+    ...unusableCases,
+    {
+      name: "Future manifest generation time with usable live data",
+      asOf: T,
+      timezoneId: "America/Los_Angeles",
+      substitutions: { manifest: manifestAt("2026-11-17T04:00:00.001-08:00") },
+      async verify({ freshnessBadge, hero, stripCards }, check, page) {
+        const state = await readSnapshotState(page);
+        check.ok(hero?.label === "Snapshot generated", `hero label was "${hero?.label}"`);
+        check.ok(hero?.value === "May 5, 2026", `hero value was "${hero?.value}"`);
+        check.ok(freshnessBadge?.text === "Snapshot is 196 days old", `badge was "${freshnessBadge?.text}"`);
+        check.ok(
+          state.liveSummary ===
+            `Last refreshed ${SHIPPED_STRIP_GENERATED}. Dates shown below are observation dates from the source systems.`,
+          `live summary was "${state.liveSummary}"`,
+        );
+        expectCardsRendered(check, state);
+        assertStripValue(check, stripCards, "Reviewed snapshot generated", "Unavailable");
+      },
+    },
+    {
+      // May 5 at 9:30 PM in California is May 6 in Tokyo.
+      name: "Generation time shown in Pacific time to a Tokyo browser",
+      asOf: T,
+      timezoneId: "Asia/Tokyo",
+      substitutions: {
+        live: liveAt("2026-05-05T21:30:00.000-07:00"),
+        manifest: manifestAt("2026-05-05T21:30:00.000-07:00"),
+      },
+      async verify({ freshnessBadge, hero, stripCards }, check, page) {
+        const state = await readSnapshotState(page);
+        check.ok(hero?.value === "May 5, 2026", `hero value was "${hero?.value}"`);
+        assertStripValue(check, stripCards, "Reviewed snapshot generated", "May 5, 2026 at 9:30 PM PDT");
+        check.ok(
+          state.liveSummary ===
+            "Last refreshed May 5, 2026 at 9:30 PM PDT. Dates shown below are observation dates from the source systems.",
+          `live summary was "${state.liveSummary}"`,
+        );
+        check.ok(freshnessBadge?.text === "Snapshot is 196 days old", `badge was "${freshnessBadge?.text}"`);
+        expectCardsRendered(check, state);
+      },
+    },
+  ];
+};
+
 const buildCases = () => [
   weatherAgeCase("F01 one second before limit", ONE_SECOND_BEFORE_LIMIT, "Asia/Tokyo", false),
   weatherAgeCase("F01 exactly at limit", AT_LIMIT, "Asia/Tokyo", false),
@@ -600,6 +768,7 @@ const buildCases = () => [
   ...hydrologyCases(),
   ...hydrologyTableCases(),
   ...catalogCases(),
+  ...snapshotGenerationCases(),
 ];
 
 // ---------------------------------------------------------------------------
@@ -661,6 +830,10 @@ const runCase = async (browser, origin, testCase) => {
   try {
     await guardNetwork(context, origin, blocked);
     await substitute(context, origin, testCase.substitutions);
+
+    if (testCase.initScript) {
+      await context.addInitScript(testCase.initScript);
+    }
 
     const page = await context.newPage();
     page.on("pageerror", (error) => pageErrors.push(error.message));
