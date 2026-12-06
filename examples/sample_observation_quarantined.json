@@ -1,0 +1,19 @@
+{
+  "observation_id": "example-clw-temp-20260620t154500z-900",
+  "sensor_id": "example-unknown-temperature-probe",
+  "station_id": "example-station-a",
+  "observed_at": "2026-06-20T15:45:00Z",
+  "received_at": "2026-06-25T15:45:08Z",
+  "parameter": "water_temperature",
+  "value": -12.4,
+  "unit": "C",
+  "source": "example",
+  "method_ref": null,
+  "calibration_ref": null,
+  "quality_flag": "quarantined",
+  "review_status": "human_review_required",
+  "permission_to_publish": false,
+  "public_location_precision": "withheld",
+  "quarantine_reasons": ["unknown_sensor", "implausible_value"],
+  "notes": "Synthetic quarantine example. The probe is absent from the example inventory and the temperature is implausible for the unfrozen freshwater sample."
+}
